@@ -73,8 +73,18 @@ def read_from_cpacs(
 
     # Induced-drag factor from the polar CD = CD0 + k*CL^2. Needs all three.
     k: float | None = None
+    polar_source: str | None = None
     if cd is not None and cd0 is not None and cl is not None and cl > 0.01:
         k = round((cd - cd0) / (cl * cl), 6)
+        polar_source = "analysisResults/aero: the last SU2 run, single-point split of CD into CD0 and k"
+    # A stored reference sweep (several real SU2 runs on one mesh, with a
+    # least-squares polar) outranks the single point of the last run: a quick
+    # laptop run on a file that carries a reference table must not change the
+    # mission's drag. The source travels with the result.
+    ref = _reference_polar(root)
+    if ref is not None:
+        cd0, k = ref["CD0"], ref["k"]
+        polar_source = ref["source"]
 
     tsfc = _float_or_none(root.find(".//vehicles/engines/engine/analysis/mcpResults/TSFC_1_per_s"))
     max_thrust = _float_or_none(root.find(".//vehicles/engines/engine/analysis/mcpResults/Fn_N"))
@@ -84,6 +94,8 @@ def read_from_cpacs(
     # engine result, whichever ran last, so these are what a mission at a
     # different cruise point would silently borrow (_check_condition_match).
     aero_mach = _float_or_none(root.find(".//vehicles/aircraft/model/analysisResults/aero/mach"))
+    if ref is not None and ref.get("mach") is not None:
+        aero_mach = ref["mach"]
     engine_mach = _float_or_none(root.find(".//vehicles/engines/engine/analysis/mcpResults/mach"))
     engine_alt_ft = _float_or_none(root.find(".//vehicles/engines/engine/analysis/mcpResults/altitudeFt"))
 
@@ -110,6 +122,7 @@ def read_from_cpacs(
         "cd": cd,
         "cd0": cd0,
         "k": k,
+        "polar_source": polar_source,
         "tsfc_1_per_s": tsfc,
         "max_thrust_n": max_thrust,
         "aero_mach": aero_mach,
@@ -134,6 +147,39 @@ def read_from_cpacs(
         "descent_mach": mp.get("descent_mach"),
         "climb_roc_m_s": mp.get("climb_roc_m_s"),
     }
+
+
+def _reference_polar(root: ET.Element) -> dict[str, Any] | None:
+    """The polar fit of the file's reference sweep, if it carries one.
+
+    Sweeps live at analysisResults/aeroSweep/sweep (su2-mcp writes them).
+    The one labelled "reference" wins; otherwise the one with the most
+    cells. A sweep without a polar fit is ignored.
+    """
+    sweeps = root.findall(".//vehicles/aircraft/model/analysisResults/aeroSweep/sweep")
+    best = None
+    for el in sweeps:
+        pol = el.find("fit/polar")
+        if pol is None:
+            continue
+        cd0 = _float_or_none(pol.find("CD0"))
+        k = _float_or_none(pol.find("k"))
+        if cd0 is None or k is None:
+            continue
+        cells = _float_or_none(el.find("meshCells")) or 0.0
+        label = (el.findtext("label") or "").strip()
+        rank = (1 if label == "reference" else 0, cells)
+        if best is None or rank > best[0]:
+            best = (rank, {
+                "CD0": cd0,
+                "k": round(k, 6),
+                "mach": _float_or_none(el.find("mach")),
+                "source": (
+                    f"analysisResults/aeroSweep/{el.get('uID')}: {pol.findtext('method') or 'polar fit'}"
+                    f" ({el.findtext('meshRule') or 'mesh rule not stated'}, {int(cells) if cells else 'unknown'} cells)"
+                ),
+            })
+    return best[1] if best else None
 
 
 #: Values NSEG cannot invent, with where each one has to come from.
@@ -291,6 +337,8 @@ def write_to_cpacs(cpacs_xml: str, results: dict[str, Any]) -> str:
     ET.SubElement(m_el, "fuelFraction").text = str(results.get("fuel_fraction", 0.0))
     if results.get("weight_source"):
         ET.SubElement(m_el, "weightSource").text = str(results["weight_source"])
+    if results.get("polar_source"):
+        ET.SubElement(m_el, "polarSource").text = str(results["polar_source"])
     if results.get("payload_kg") is not None:
         ET.SubElement(m_el, "payloadKg").text = str(results["payload_kg"])
         ET.SubElement(m_el, "payloadSource").text = str(results.get("payload_source", ""))
@@ -508,6 +556,7 @@ def run_adapter(
     else:
         results = _run_with_nseg(inputs)
     results["weight_source"] = inputs["weight_source"]
+    results["polar_source"] = inputs.get("polar_source")
     results["condition_check"] = condition_check
 
     unphysical = _check_mission_results(results)
