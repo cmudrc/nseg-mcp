@@ -1,5 +1,6 @@
 """A file that carries a reference sweep gives the mission its polar fit,
 not the single point of whatever SU2 run came last."""
+
 import xml.etree.ElementTree as ET
 
 from nseg_mcp import cpacs_adapter as a
@@ -38,7 +39,12 @@ def test_without_a_sweep_the_single_point_split_is_used_and_named():
 
 
 def test_polar_source_is_written_into_the_mission_result():
-    results = {"success": True, "totalFuelBurnedKg": 1.0, "weight_source": "x", "polar_source": "analysisResults/aeroSweep/ref_chord40: fit"}
+    results = {
+        "success": True,
+        "totalFuelBurnedKg": 1.0,
+        "weight_source": "x",
+        "polar_source": "analysisResults/aeroSweep/ref_chord40: fit",
+    }
     xml = a.write_to_cpacs(BASE.format(sweep=SWEEP), results)
     root = ET.fromstring(xml)
     assert root.findtext(".//analysisResults/mission/polarSource").startswith("analysisResults/aeroSweep/ref_chord40")

@@ -170,15 +170,18 @@ def _reference_polar(root: ET.Element) -> dict[str, Any] | None:
         label = (el.findtext("label") or "").strip()
         rank = (1 if label == "reference" else 0, cells)
         if best is None or rank > best[0]:
-            best = (rank, {
-                "CD0": cd0,
-                "k": round(k, 6),
-                "mach": _float_or_none(el.find("mach")),
-                "source": (
-                    f"analysisResults/aeroSweep/{el.get('uID')}: {pol.findtext('method') or 'polar fit'}"
-                    f" ({el.findtext('meshRule') or 'mesh rule not stated'}, {int(cells) if cells else 'unknown'} cells)"
-                ),
-            })
+            best = (
+                rank,
+                {
+                    "CD0": cd0,
+                    "k": round(k, 6),
+                    "mach": _float_or_none(el.find("mach")),
+                    "source": (
+                        f"analysisResults/aeroSweep/{el.get('uID')}: {pol.findtext('method') or 'polar fit'}"
+                        f" ({el.findtext('meshRule') or 'mesh rule not stated'}, {int(cells) if cells else 'unknown'} cells)"
+                    ),
+                },
+            )
     return best[1] if best else None
 
 
